@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>الدعم السريع للتوزيع — النسخة الأولية</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div>
+      <h1>الدعم السريع للتوزيع</h1>
+      <p>لوحة إدارة الخريطة التشغيلية</p>
+    </div>
+    <span class="version">نسخة أولية 0.1</span>
+  </header>
+
+  <main>
+    <section class="intro">
+      <h2>تقسيم الأحياء إلى كتل سكنية</h2>
+      <p>ارسم حدود الكتل التشغيلية على الخريطة، ثم امنح كل كتلة رقماً داخلياً. هذه البيانات تجريبية ومحفوظة على هذا الجهاز فقط.</p>
+    </section>
+
+    <section class="toolbar">
+      <label for="districtName">اسم الحي</label>
+      <input id="districtName" value="حي تجريبي" maxlength="50">
+      <button id="saveBtn">حفظ الكتل</button>
+      <button id="exportBtn" class="secondary">تصدير نسخة احتياطية</button>
+      <label class="import-label secondary" for="importFile">استيراد نسخة</label>
+      <input id="importFile" type="file" accept="application/json" hidden>
+    </section>
+
+    <section class="workspace">
+      <div id="map" aria-label="الخريطة"></div>
+      <aside>
+        <h3>الكتل المرسومة</h3>
+        <p class="hint">استخدم أداة المضلع في شريط الخريطة لرسم كتلة. لا ترسم حدوداً حقيقية لحي القاضي قبل التأكد من موقعه.</p>
+        <div id="blocks" class="blocks"><p class="empty">لم تُرسم أي كتلة بعد.</p></div>
+        <button id="clearBtn" class="danger">حذف كل الكتل من هذه المسودة</button>
+      </aside>
+    </section>
+
+    <footer>
+      <strong>تنبيه:</strong> هذه نسخة اختبار للواجهة ورسم الكتل فقط. لا تحتوي بعد على حسابات مستخدمين أو طلبات أو تتبع موزعين أو قاعدة بيانات مشتركة.
+    </footer>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
