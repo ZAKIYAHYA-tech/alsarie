@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>اختبار تحديد الكتلة من الموقع — الدعم السريع للتوزيع</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Tahoma,Arial,sans-serif;background:#f4f7f9;color:#172b3a;line-height:1.7}
+    header{background:#172b3a;color:#fff;padding:14px 16px}
+    header h1{margin:0;font-size:18px}
+    header p{margin:2px 0 0;font-size:12px;opacity:.85}
+    main{max-width:760px;margin:0 auto;padding:12px}
+    #map{height:52vh;min-height:320px;border-radius:10px;border:1px solid #d5dee5}
+    .row{display:flex;gap:8px;margin:10px 0;flex-wrap:wrap}
+    button{font:inherit;border:0;border-radius:8px;padding:11px 16px;cursor:pointer;background:#176b55;color:#fff;font-weight:bold}
+    button.secondary{background:#e8eef2;color:#233746}
+    button:disabled{opacity:.6;cursor:wait}
+    #result{background:#fff;border:1px solid #d5dee5;border-radius:10px;padding:14px;margin-top:10px}
+    #result .big{font-size:24px;font-weight:bold}
+    #result .sub{font-size:14px;margin-top:2px}
+    #result .meta{font-size:13px;color:#4a5f6d;margin-top:8px}
+    .warn{color:#a83333;font-weight:bold}
+    .hint{font-size:12.5px;color:#4a5f6d}
+    #log{background:#fff;border:1px solid #d5dee5;border-radius:10px;padding:10px 14px;margin-top:10px;font-size:13px}
+    #log h2{margin:0 0 6px;font-size:14px}
+    #log ol{margin:0;padding-right:20px}
+    #log li{margin-bottom:4px;direction:rtl}
+    .block-label{background:#172b3a;color:#fff;border:0;box-shadow:none;font-weight:bold;font-size:13px;padding:2px 8px;border-radius:12px}
+    .block-label:before{display:none}
+    #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#172b3a;color:#fff;padding:10px 14px;border-radius:8px;font-size:13px;display:none;max-width:90%;z-index:9999}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>اختبار تحديد الكتلة من الموقع</h1>
+    <p>منطقة تجريبية من حي القاضي — نسخة اختبار</p>
+  </header>
+  <main>
+    <p class="hint">اقف في المنطقة التجريبية واضغط "حدّد موقعي"، أو اضغط على أي نقطة في الخريطة لتجربة موقع يدوي. لا يُرسل موقعك إلى أي جهة، كل شيء يجري داخل هاتفك.</p>
+    <div id="map"></div>
+    <div class="row">
+      <button id="locateBtn" type="button">حدّد موقعي</button>
+      <button id="fitBtn" type="button" class="secondary">عرض منطقة الكتل</button>
+    </div>
+    <div id="result"><div class="sub">لم يُحدَّد موقع بعد.</div></div>
+    <div id="log">
+      <h2>سجل القراءات</h2>
+      <ol id="logList"></ol>
+      <div class="row"><button id="copyBtn" type="button" class="secondary">نسخ السجل</button><button id="clearLogBtn" type="button" class="secondary">مسح السجل</button></div>
+    </div>
+  </main>
+  <div id="toast" role="status"></div>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+  (function () {
+    'use strict';
+
+    var BLOCKS = [{"number":1,"district":"حي القاضي","ring":[[-1.735218,34.854494],[-1.736392,34.853992],[-1.736183,34.853728],[-1.735212,34.854252],[-1.735218,34.854494]]},{"number":2,"district":"حي القاضي","ring":[[-1.735293,34.854538],[-1.735416,34.854868],[-1.736054,34.854657],[-1.735808,34.854318],[-1.735293,34.854538]]},{"number":3,"district":"حي القاضي","ring":[[-1.736124,34.85463],[-1.73673,34.854454],[-1.736398,34.854023],[-1.735861,34.854309],[-1.736124,34.85463]]},{"number":4,"district":"حي القاضي","ring":[[-1.735244,34.854084],[-1.736183,34.853693],[-1.73599,34.853398],[-1.73525,34.853759],[-1.735244,34.854084]]},{"number":5,"district":"حي القاضي","ring":[[-1.736779,34.854437],[-1.737299,34.854304],[-1.736725,34.853499],[-1.736285,34.853719],[-1.736779,34.854437]]},{"number":6,"district":"حي القاضي","ring":[[-1.735218,34.855128],[-1.737079,34.855018],[-1.73673,34.854507],[-1.735191,34.854965],[-1.735218,34.855128]]}];
+    var NEAR_LIMIT = 30;     // أقصى مسافة (متر) لنسب موقع في الشارع إلى أقرب كتلة
+    var WARN_ACCURACY = 30;  // دقة أسوأ من هذا تُعدّ ضعيفة
+    var M_LAT = 110540, M_LNG = 111320;
+
+    /* ---------- المنطق الجغرافي ---------- */
+
+    function projectRing(ring, lat0, lng0) {
+      var k = M_LNG * Math.cos(lat0 * Math.PI / 180), out = [];
+      for (var i = 0; i < ring.length; i++) out.push([(ring[i][0] - lng0) * k, (ring[i][1] - lat0) * M_LAT]);
+      return out;
+    }
+    function pointInRing(pts) { // النقطة هي الأصل (0,0)
+      var inside = false;
+      for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        var xi = pts[i][0], yi = pts[i][1], xj = pts[j][0], yj = pts[j][1];
+        if ((yi > 0) !== (yj > 0) && (0 < (xj - xi) * (0 - yi) / (yj - yi) + xi)) inside = !inside;
+      }
+      return inside;
+    }
+    function distToRing(pts) { // أقصر مسافة من الأصل إلى حدود المضلع
+      var best = Infinity;
+      for (var i = 0; i < pts.length - 1; i++) {
+        var ax = pts[i][0], ay = pts[i][1], bx = pts[i + 1][0], by = pts[i + 1][1];
+        var dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+        var t = len2 === 0 ? 0 : Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2));
+        var cx = ax + t * dx, cy = ay + t * dy;
+        var d = Math.sqrt(cx * cx + cy * cy);
+        if (d < best) best = d;
+      }
+      return best;
+    }
+
+    // status: inside | near | outside
+    function classify(lat, lng, accuracy) {
+      var acc = accuracy > 0 ? accuracy : 0, rows = [];
+      BLOCKS.forEach(function (b) {
+        var pts = projectRing(b.ring, lat, lng);
+        var inside = pointInRing(pts);
+        rows.push({ number: b.number, inside: inside, distance: inside ? 0 : distToRing(pts) });
+      });
+      rows.sort(function (a, b) { return a.distance - b.distance; });
+      var res = { status: 'outside', block: null, distance: null, candidates: [] };
+      var first = rows[0];
+      if (first && first.inside) { res.status = 'inside'; res.block = first.number; res.distance = 0; }
+      else if (first && first.distance <= NEAR_LIMIT) { res.status = 'near'; res.block = first.number; res.distance = first.distance; }
+      else if (first) { res.distance = first.distance; }
+      if (res.block !== null) {
+        res.candidates = rows.filter(function (r) { return r.number !== res.block && r.distance <= acc; })
+                             .map(function (r) { return { number: r.number, distance: r.distance }; });
+      }
+      return res;
+    }
+
+    /* ---------- الواجهة ---------- */
+
+    function $(id) { return document.getElementById(id); }
+    var toastTimer;
+    function toast(msg) {
+      var t = $('toast'); t.textContent = msg; t.style.display = 'block';
+      clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.style.display = 'none'; }, 3500);
+    }
+
+    var log = [];
+    function describe(r) {
+      if (r.status === 'inside') return 'داخل الكتلة ' + r.block;
+      if (r.status === 'near') return 'في الشارع قرب الكتلة ' + r.block + ' (على بعد ' + Math.round(r.distance) + ' م)';
+      return 'خارج المنطقة التجريبية' + (r.distance !== null ? ' (أقرب كتلة على بعد ' + Math.round(r.distance) + ' م)' : '');
+    }
+
+    function renderResult(lat, lng, acc, source, r) {
+      var box = $('result'); box.textContent = '';
+      var big = document.createElement('div'); big.className = 'big';
+      big.textContent = r.block !== null ? 'الكتلة ' + r.block : 'لا توجد كتلة';
+      var sub = document.createElement('div'); sub.className = 'sub'; sub.textContent = describe(r);
+      var meta = document.createElement('div'); meta.className = 'meta';
+      var parts = ['المصدر: ' + source, 'الإحداثيات: ' + lat.toFixed(6) + ', ' + lng.toFixed(6)];
+      meta.textContent = parts.join(' • ');
+      box.appendChild(big); box.appendChild(sub); box.appendChild(meta);
+      if (acc > 0) {
+        var a = document.createElement('div'); a.className = 'meta' + (acc > WARN_ACCURACY ? ' warn' : '');
+        a.textContent = 'دقة GPS: ±' + Math.round(acc) + ' م' + (acc > WARN_ACCURACY ? ' — الدقة ضعيفة، انتظر قليلاً في مكان مكشوف ثم أعد المحاولة.' : '');
+        box.appendChild(a);
+      }
+      if (r.candidates.length) {
+        var c = document.createElement('div'); c.className = 'meta';
+        c.textContent = 'بسبب هامش الدقة قد يكون الموقع أيضاً في: ' + r.candidates.map(function (x) { return 'الكتلة ' + x.number; }).join('، ');
+        box.appendChild(c);
+      }
+    }
+
+    function addLog(lat, lng, acc, source, r) {
+      var d = new Date(), pad = function (n) { return (n < 10 ? '0' : '') + n; };
+      var line = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) +
+        ' | ' + source + ' | ' + lat.toFixed(6) + ', ' + lng.toFixed(6) + ' | ±' + Math.round(acc) + ' م | ' + describe(r) +
+        (r.candidates.length ? ' | محتملة أيضاً: ' + r.candidates.map(function (x) { return x.number; }).join('،') : '');
+      log.push(line);
+      var ol = $('logList'); ol.textContent = '';
+      log.slice(-8).forEach(function (l) { var li = document.createElement('li'); li.textContent = l; ol.appendChild(li); });
+    }
+
+    function copyText(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(text);
+      }
+      return new Promise(function (resolve, reject) {
+        var ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+        try { document.execCommand('copy') ? resolve() : reject(); } catch (e) { reject(e); } ta.remove();
+      });
+    }
+
+    /* ---------- الخريطة ---------- */
+
+    var map, layers = {}, marker = null, accCircle = null, group;
+    var BASE = { color: '#176b55', weight: 2, fillColor: '#176b55', fillOpacity: 0.25 };
+    var HIGH = { color: '#d97706', weight: 3, fillColor: '#f59e0b', fillOpacity: 0.45 };
+
+    function setPoint(lat, lng, acc, source) {
+      var r = classify(lat, lng, acc);
+      if (marker) map.removeLayer(marker);
+      if (accCircle) { map.removeLayer(accCircle); accCircle = null; }
+      marker = L.circleMarker([lat, lng], { radius: 7, color: '#fff', weight: 2, fillColor: '#c0392b', fillOpacity: 1 }).addTo(map);
+      if (acc > 0) accCircle = L.circle([lat, lng], { radius: acc, color: '#c0392b', weight: 1, fillOpacity: 0.08 }).addTo(map);
+      Object.keys(layers).forEach(function (n) { layers[n].setStyle(BASE); });
+      if (r.block !== null && layers[r.block]) layers[r.block].setStyle(HIGH);
+      renderResult(lat, lng, acc, source, r);
+      addLog(lat, lng, acc, source, r);
+      return r;
+    }
+
+    function locate() {
+      if (!navigator.geolocation) { toast('هذا المتصفح لا يدعم تحديد الموقع.'); return; }
+      var btn = $('locateBtn'); btn.disabled = true; btn.textContent = 'جارٍ تحديد الموقع…';
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        btn.disabled = false; btn.textContent = 'حدّد موقعي';
+        var c = pos.coords;
+        setPoint(c.latitude, c.longitude, c.accuracy, 'GPS');
+        map.setView([c.latitude, c.longitude], Math.max(map.getZoom(), 18));
+      }, function (err) {
+        btn.disabled = false; btn.textContent = 'حدّد موقعي';
+        var msg = err && err.code === 1 ? 'لم تُمنح صلاحية الموقع. فعّلها من إعدادات المتصفح ثم أعد المحاولة.'
+                : err && err.code === 3 ? 'انتهت المهلة قبل تحديد الموقع. جرّب في مكان مكشوف.'
+                : 'تعذر تحديد الموقع حالياً.';
+        toast(msg);
+      }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+    }
+
+    function init() {
+      if (typeof L === 'undefined') { $('map').textContent = 'تعذر تحميل مكتبة الخريطة. تأكد من الاتصال بالإنترنت ثم أعد تحميل الصفحة.'; return; }
+      map = L.map('map');
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19, attribution: '&copy; مساهمو <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+      }).addTo(map);
+      group = L.featureGroup().addTo(map);
+      BLOCKS.forEach(function (b) {
+        var latlngs = b.ring.slice(0, -1).map(function (c) { return [c[1], c[0]]; });
+        var p = L.polygon(latlngs, BASE).bindTooltip(String(b.number), { permanent: true, direction: 'center', className: 'block-label', opacity: 1 });
+        group.addLayer(p); layers[b.number] = p;
+      });
+      map.fitBounds(group.getBounds().pad(0.3));
+      map.on('click', function (e) { setPoint(e.latlng.lat, e.latlng.lng, 0, 'يدوي'); });
+      $('locateBtn').addEventListener('click', locate);
+      $('fitBtn').addEventListener('click', function () { map.fitBounds(group.getBounds().pad(0.3)); });
+      $('copyBtn').addEventListener('click', function () {
+        if (!log.length) { toast('السجل فارغ.'); return; }
+        copyText(log.join('\n')).then(function () { toast('تم نسخ السجل.'); }, function () { toast('تعذر النسخ، حدّد النص ونسخه يدوياً.'); });
+      });
+      $('clearLogBtn').addEventListener('click', function () { log = []; $('logList').textContent = ''; toast('تم مسح السجل.'); });
+    }
+
+    window.__locator = { classify: classify, BLOCKS: BLOCKS };
+    init();
+  })();
+  </script>
+</body>
+</html>
