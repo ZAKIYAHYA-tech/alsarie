@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>لوحة الإدارة — رسم الكتل | الدعم السريع للتوزيع</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css">
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Tahoma,Arial,sans-serif;background:#f4f7f9;color:#172b3a;line-height:1.7}
+    header{background:#172b3a;color:#fff;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+    header h1{margin:0;font-size:17px}
+    header small{opacity:.8;display:block;font-size:12px}
+    #userBox{display:none;align-items:center;gap:8px;font-size:12px}
+    main{max-width:1100px;margin:0 auto;padding:12px}
+    .card{background:#fff;border:1px solid #d5dee5;border-radius:10px;padding:14px}
+    button{font:inherit;border:0;border-radius:8px;padding:10px 14px;cursor:pointer;background:#176b55;color:#fff;font-weight:bold}
+    button.secondary{background:#e8eef2;color:#233746}
+    button.danger{background:#f5e8e8;color:#9a2929;padding:6px 10px}
+    button:disabled{opacity:.6;cursor:wait}
+    input{font:inherit;padding:10px;border:1px solid #c5d1d9;border-radius:8px;width:100%;background:#fff}
+    label{display:block;font-size:13px;margin:8px 0 4px}
+    #loginBox{max-width:420px;margin:24px auto}
+    #loginMsg{color:#a83333;font-size:13px;min-height:20px;margin-top:8px}
+    #app{display:none}
+    .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:10px}
+    .bar .grow{flex:1;min-width:180px}
+    .grid{display:grid;grid-template-columns:300px 1fr;gap:10px}
+    @media (max-width:800px){.grid{grid-template-columns:1fr}}
+    #map{height:62vh;min-height:360px;border-radius:10px;border:1px solid #d5dee5}
+    #blocks{max-height:62vh;overflow:auto}
+    .block-item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #edf1f4}
+    .block-item small{display:block;color:#4a5f6d;font-size:12px}
+    .block-actions{display:flex;gap:6px}
+    .block-item .view-btn{background:#e8eef2;color:#233746;padding:6px 10px}
+    .empty{color:#4a5f6d;font-size:13px}
+    .hint{font-size:12.5px;color:#4a5f6d;margin:0 0 8px}
+    .block-label{background:#172b3a;color:#fff;border:0;box-shadow:none;font-weight:bold;font-size:13px;padding:2px 8px;border-radius:12px}
+    .block-label:before{display:none}
+    #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#172b3a;color:#fff;padding:10px 14px;border-radius:8px;font-size:13px;display:none;max-width:90%;z-index:9999}
+    #toast.error{background:#a83333}
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>الدعم السريع للتوزيع — لوحة الإدارة</h1>
+      <small>رسم الكتل السكنية التشغيلية وترقيمها</small>
+    </div>
+    <div id="userBox"><span id="userName"></span><button id="logoutBtn" type="button" class="secondary">تسجيل الخروج</button></div>
+  </header>
+
+  <main>
+    <section id="loginBox" class="card">
+      <h2 style="margin-top:0;font-size:16px">تسجيل دخول الإدارة</h2>
+      <label for="email">البريد الإلكتروني</label>
+      <input id="email" type="email" autocomplete="username" dir="ltr">
+      <label for="password">كلمة السر</label>
+      <input id="password" type="password" autocomplete="current-password" dir="ltr">
+      <div id="loginMsg" role="alert"></div>
+      <button id="loginBtn" type="button" style="margin-top:8px;width:100%">دخول</button>
+    </section>
+
+    <section id="app">
+      <div class="card">
+        <div class="bar">
+          <div class="grow">
+            <label for="districtName" style="margin-top:0">اسم الحي للكتل الجديدة</label>
+            <input id="districtName" list="districtList" maxlength="50" placeholder="مثال: حي القاضي">
+            <datalist id="districtList"></datalist>
+          </div>
+          <button id="refreshBtn" type="button" class="secondary">تحديث</button>
+          <button id="exportBtn" type="button" class="secondary">تصدير نسخة احتياطية</button>
+        </div>
+        <p class="hint">كل كتلة ترسمها تُحفظ مباشرة في قاعدة البيانات وتظهر من أي جهاز. الحذف يسحب الكتلة من الاستعمال دون أن يُعاد رقمها لأي كتلة أخرى.</p>
+        <div class="grid">
+          <div class="card" style="padding:10px">
+            <strong>الكتل</strong>
+            <div id="blocks"></div>
+          </div>
+          <div id="map"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <div id="toast" role="status"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+  <script>
+  (function () {
+    'use strict';
+
+    // قيم عامة مخصصة لصفحات الويب. الحماية الفعلية في قواعد الصفوف داخل قاعدة البيانات.
+    var SUPABASE_URL = 'https://nwtuthwmmmzrprybndum.supabase.co';
+    var SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im53dHV0aHdtbW16cnByeWJuZHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc3NzYzMzEsImV4cCI6MjExMzM1MjMzMX0.xKypcRxxp5ARqXYs63P5vKB4Uthe8qeyErfHGLvQH8A';
+
+    var MAP_CENTER = [34.8617, -1.7306];
+    var POLY_STYLE = { color: '#176b55', weight: 2, fillColor: '#176b55', fillOpacity: 0.25 };
+    var LAST_DISTRICT_KEY = 'alsarie_admin_last_district';
+
+    var sb = null, map = null, drawnItems = null, mapReady = false;
+    var blocks = [];                 // { id, district, number, status, geometry }
+    var layers = Object.create(null); // id -> طبقة
+
+    function $(id) { return document.getElementById(id); }
+    function round6(n) { return Math.round(n * 1e6) / 1e6; }
+
+    var toastTimer;
+    function toast(msg, isError) {
+      var t = $('toast');
+      t.textContent = msg; t.className = isError ? 'error' : ''; t.style.display = 'block';
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () { t.style.display = 'none'; }, isError ? 6000 : 3500);
+    }
+
+    function cleanName(v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, 50); }
+
+    function errText(err) {
+      var code = err && err.code, msg = String((err && err.message) || '');
+      if (code === '42501' || /not allowed|row-level security/i.test(msg)) return 'ليست لديك صلاحية لهذا الإجراء.';
+      if (code === '23514' || /check constraint|self-intersection/i.test(msg)) return 'شكل الكتلة غير صالح (قد تكون حدودها متقاطعة). ارسمها من جديد.';
+      if (code === 'P0002') return 'الكتلة غير موجودة أو سُحبت سابقاً.';
+      if (/jwt|expired|401/i.test(msg)) return 'انتهت الجلسة. سجّل الدخول من جديد.';
+      if (/fetch|network|failed/i.test(msg)) return 'تعذر الاتصال بالإنترنت أو بالخادم.';
+      return 'حدث خطأ غير متوقع.';
+    }
+    function isAuthExpired(err) {
+      var msg = String((err && err.message) || '');
+      return (err && (err.status === 401 || err.code === 'PGRST301')) || /jwt expired|invalid jwt/i.test(msg);
+    }
+
+    /* ---------- الهندسة ---------- */
+
+    function cleanGeometry(g) {
+      if (!g || g.type !== 'Polygon' || !Array.isArray(g.coordinates) || !Array.isArray(g.coordinates[0])) return null;
+      var ring = g.coordinates[0], out = [];
+      if (ring.length < 4 || ring.length > 5000) return null;
+      for (var i = 0; i < ring.length; i++) {
+        var p = ring[i];
+        if (!Array.isArray(p) || typeof p[0] !== 'number' || typeof p[1] !== 'number' ||
+            !isFinite(p[0]) || !isFinite(p[1]) || Math.abs(p[0]) > 180 || Math.abs(p[1]) > 90) return null;
+        out.push([round6(p[0]), round6(p[1])]);
+      }
+      var f = out[0], l = out[out.length - 1];
+      if (f[0] !== l[0] || f[1] !== l[1]) out.push([f[0], f[1]]);
+      return { type: 'Polygon', coordinates: [out] };
+    }
+
+    function approxArea(g) {
+      var ring = g.coordinates[0], lat0 = 0, i;
+      for (i = 0; i < ring.length; i++) lat0 += ring[i][1];
+      lat0 = (lat0 / ring.length) * Math.PI / 180;
+      var kx = 111320 * Math.cos(lat0), ky = 110540, sum = 0;
+      for (i = 0; i < ring.length - 1; i++) {
+        sum += ring[i][0] * kx * ring[i + 1][1] * ky - ring[i + 1][0] * kx * ring[i][1] * ky;
+      }
+      return Math.abs(sum) / 2;
+    }
+
+    /* ---------- الدخول والخروج ---------- */
+
+    function showLogin(message) {
+      $('app').style.display = 'none';
+      $('userBox').style.display = 'none';
+      $('loginBox').style.display = 'block';
+      $('loginMsg').textContent = message || '';
+      $('loginBtn').disabled = false;
+    }
+
+    function showApp(profile, email) {
+      $('loginBox').style.display = 'none';
+      $('app').style.display = 'block';
+      $('userBox').style.display = 'flex';
+      $('userName').textContent = (profile.full_name || email || '') + ' — مدير';
+      initMap();
+      loadBlocks();
+    }
+
+    function verifyAdmin(user) {
+      return sb.from('profiles').select('role, active, full_name').eq('id', user.id).maybeSingle().then(function (res) {
+        if (res.error) { throw res.error; }
+        var p = res.data;
+        if (!p || p.role !== 'admin' || !p.active) {
+          return sb.auth.signOut().then(function () {
+            showLogin('هذا الحساب ليس له صلاحية الإدارة.');
+          });
+        }
+        showApp(p, user.email);
+      });
+    }
+
+    function login() {
+      var email = $('email').value.trim(), password = $('password').value;
+      if (!email || !password) { $('loginMsg').textContent = 'اكتب البريد وكلمة السر.'; return; }
+      $('loginBtn').disabled = true; $('loginMsg').textContent = '';
+      sb.auth.signInWithPassword({ email: email, password: password }).then(function (res) {
+        if (res.error || !res.data || !res.data.user) {
+          $('loginBtn').disabled = false;
+          $('loginMsg').textContent = 'البريد أو كلمة السر غير صحيحة.';
+          return null;
+        }
+        $('password').value = '';
+        return verifyAdmin(res.data.user);
+      }).catch(function (err) {
+        $('loginBtn').disabled = false;
+        $('loginMsg').textContent = errText(err);
+      });
+    }
+
+    function logout() {
+      sb.auth.signOut().then(function () {
+        blocks = []; if (drawnItems) drawnItems.clearLayers(); layers = Object.create(null);
+        showLogin('تم تسجيل الخروج.');
+      });
+    }
+
+    function handleFailure(err) {
+      if (isAuthExpired(err)) { showLogin('انتهت الجلسة. سجّل الدخول من جديد.'); return; }
+      toast(errText(err), true);
+    }
+
+    /* ---------- تحميل الكتل وعرضها ---------- */
+
+    function loadBlocks() {
+      return sb.rpc('get_blocks').then(function (res) {
+        if (res.error) { throw res.error; }
+        blocks = [];
+        (res.data || []).forEach(function (r) {
+          var g = cleanGeometry(r.geojson);
+          if (g) blocks.push({ id: r.id, district: cleanName(r.district), number: r.number, status: r.status, geometry: g });
+        });
+        rebuild();
+        updateDistrictList();
+        if (!cleanName($('districtName').value)) {
+          var last = null;
+          try { last = localStorage.getItem(LAST_DISTRICT_KEY); } catch (e) { /* اختياري */ }
+          $('districtName').value = cleanName(last) || (blocks[0] ? blocks[0].district : '');
+        }
+        fitToBlocks();
+      }).catch(handleFailure);
+    }
+
+    function updateDistrictList() {
+      var dl = $('districtList'); dl.textContent = '';
+      var seen = Object.create(null);
+      blocks.forEach(function (b) {
+        if (seen[b.district]) return; seen[b.district] = true;
+        var o = document.createElement('option'); o.value = b.district; dl.appendChild(o);
+      });
+    }
+
+    function addLayer(b) {
+      var ring = b.geometry.coordinates[0].slice(0, -1);
+      var poly = L.polygon(ring.map(function (c) { return [c[1], c[0]]; }), POLY_STYLE);
+      poly.blockId = b.id;
+      poly.bindTooltip(String(b.number), { permanent: true, direction: 'center', className: 'block-label', opacity: 1 });
+      drawnItems.addLayer(poly);
+      layers[b.id] = poly;
+    }
+
+    function rebuild() {
+      drawnItems.clearLayers(); layers = Object.create(null);
+      blocks.forEach(addLayer);
+      render();
+    }
+
+    function fitToBlocks() {
+      if (!blocks.length) return;
+      var bnd = drawnItems.getBounds();
+      if (bnd && bnd.isValid && bnd.isValid()) map.fitBounds(bnd.pad(0.2));
+    }
+
+    function render() {
+      var box = $('blocks'); box.textContent = '';
+      if (!blocks.length) {
+        var e = document.createElement('p'); e.className = 'empty'; e.textContent = 'لا توجد كتل بعد.'; box.appendChild(e); return;
+      }
+      blocks.slice().sort(function (a, b) {
+        var c = a.district.localeCompare(b.district, 'ar'); return c !== 0 ? c : a.number - b.number;
+      }).forEach(function (b) {
+        var item = document.createElement('div'); item.className = 'block-item';
+        var info = document.createElement('div');
+        var t = document.createElement('strong'); t.textContent = 'الكتلة ' + b.number;
+        var s = document.createElement('small'); s.textContent = b.district + ' • مساحة تقريبية ' + Math.round(approxArea(b.geometry)) + ' م²';
+        info.appendChild(t); info.appendChild(s);
+        var act = document.createElement('div'); act.className = 'block-actions';
+        var v = document.createElement('button'); v.type = 'button'; v.className = 'view-btn'; v.textContent = 'عرض';
+        v.addEventListener('click', function () { var l = layers[b.id]; if (l) map.fitBounds(l.getBounds().pad(0.3)); });
+        var d = document.createElement('button'); d.type = 'button'; d.className = 'danger'; d.textContent = 'سحب';
+        d.addEventListener('click', function () { retireBlock(b.id); });
+        act.appendChild(v); act.appendChild(d);
+        item.appendChild(info); item.appendChild(act); box.appendChild(item);
+      });
+    }
+
+    /* ---------- العمليات على القاعدة ---------- */
+
+    function retireBlock(id) {
+      var b = blocks.filter(function (x) { return x.id === id; })[0];
+      if (!b) return;
+      if (!window.confirm('سحب الكتلة ' + b.number + ' من ' + b.district + '؟ لن يُعاد استعمال رقمها.')) return;
+      sb.rpc('admin_retire_block', { p_id: id }).then(function (res) {
+        if (res.error) { throw res.error; }
+        if (layers[id]) { drawnItems.removeLayer(layers[id]); delete layers[id]; }
+        blocks = blocks.filter(function (x) { return x.id !== id; });
+        render(); toast('سُحبت الكتلة ' + b.number + '.');
+      }).catch(handleFailure);
+    }
+
+    function onCreated(e) {
+      var geometry = cleanGeometry(e.layer.toGeoJSON().geometry);
+      var district = cleanName($('districtName').value);
+      if (!geometry) { toast('تعذر قبول هذا الرسم. حاول من جديد.', true); return; }
+      if (!district) { toast('اكتب اسم الحي أولاً ثم ارسم الكتلة.', true); return; }
+      sb.rpc('admin_add_block', { p_district: district, p_geojson: geometry }).then(function (res) {
+        if (res.error) { throw res.error; }
+        var row = Array.isArray(res.data) ? res.data[0] : res.data;
+        if (!row || !row.id) { throw new Error('unexpected response'); }
+        var b = { id: row.id, district: cleanName(row.district) || district, number: row.number, status: 'draft', geometry: geometry };
+        blocks.push(b); addLayer(b); render(); updateDistrictList();
+        try { localStorage.setItem(LAST_DISTRICT_KEY, district); } catch (e2) { /* اختياري */ }
+        toast('أُضيفت الكتلة ' + b.number + ' في ' + b.district + ' وحُفظت.');
+      }).catch(handleFailure);
+    }
+
+    function onEdited(e) {
+      var jobs = [];
+      e.layers.eachLayer(function (layer) {
+        var b = blocks.filter(function (x) { return x.id === layer.blockId; })[0];
+        var g = cleanGeometry(layer.toGeoJSON().geometry);
+        if (!b || !g) return;
+        jobs.push(sb.rpc('admin_update_block_geometry', { p_id: b.id, p_geojson: g }).then(function (res) {
+          if (res.error) { throw res.error; }
+          b.geometry = g;
+        }));
+      });
+      Promise.all(jobs).then(function () { render(); toast('حُفظت التعديلات.'); })
+        .catch(function (err) { handleFailure(err); loadBlocks(); });
+    }
+
+    function exportBackup() {
+      if (!blocks.length) { toast('لا توجد كتل لتصديرها.'); return; }
+      var data = {
+        format: 'alsarie-blocks', version: 1, savedAt: new Date().toISOString(),
+        districtName: cleanName($('districtName').value),
+        blocks: blocks.map(function (b) {
+          return { id: b.id, district: b.district, number: b.number, status: b.status, geometry: b.geometry };
+        })
+      };
+      var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a'); a.href = url;
+      a.download = 'alsarie-blocks-' + new Date().toISOString().slice(0, 10) + '.json';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      toast('تم تصدير ' + blocks.length + ' كتلة.');
+    }
+
+    /* ---------- الخريطة ---------- */
+
+    function localizeDraw() {
+      if (!L.drawLocal) return;
+      try {
+        var d = L.drawLocal;
+        d.draw.toolbar.actions.title = 'إلغاء الرسم'; d.draw.toolbar.actions.text = 'إلغاء';
+        d.draw.toolbar.finish.title = 'إنهاء الرسم'; d.draw.toolbar.finish.text = 'إنهاء';
+        d.draw.toolbar.undo.title = 'حذف آخر نقطة'; d.draw.toolbar.undo.text = 'حذف آخر نقطة';
+        d.draw.toolbar.buttons.polygon = 'ارسم كتلة';
+        d.draw.handlers.polygon.tooltip.start = 'انقر لبدء رسم الكتلة';
+        d.draw.handlers.polygon.tooltip.cont = 'انقر لمتابعة الرسم';
+        d.draw.handlers.polygon.tooltip.end = 'انقر على النقطة الأولى لإنهاء الكتلة';
+        d.edit.toolbar.actions.save.title = 'حفظ التعديلات'; d.edit.toolbar.actions.save.text = 'حفظ';
+        d.edit.toolbar.actions.cancel.title = 'إلغاء التعديلات'; d.edit.toolbar.actions.cancel.text = 'إلغاء';
+        d.edit.toolbar.buttons.edit = 'تعديل الكتل'; d.edit.toolbar.buttons.editDisabled = 'لا توجد كتل للتعديل';
+        d.edit.handlers.edit.tooltip.text = 'اسحب النقاط لتعديل الكتلة';
+        d.edit.handlers.edit.tooltip.subtext = 'انقر "إلغاء" للتراجع';
+      } catch (err) { /* الترجمة اختيارية */ }
+    }
+
+    function initMap() {
+      if (mapReady) return;
+      mapReady = true;
+      map = L.map('map').setView(MAP_CENTER, 14);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; مساهمو <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+      }).addTo(map);
+      drawnItems = L.featureGroup().addTo(map);
+      localizeDraw();
+      map.addControl(new L.Control.Draw({
+        position: 'topright',
+        draw: { polygon: { allowIntersection: false, showArea: false, shapeOptions: POLY_STYLE },
+                polyline: false, rectangle: false, circle: false, marker: false, circlemarker: false },
+        edit: { featureGroup: drawnItems, remove: false }
+      }));
+      map.on('draw:created', onCreated);
+      map.on('draw:edited', onEdited);
+    }
+
+    /* ---------- التهيئة ---------- */
+
+    function init() {
+      if (typeof L === 'undefined' || !L.Control || !L.Control.Draw || !window.supabase || !window.supabase.createClient) {
+        showLogin('تعذر تحميل مكتبات الصفحة. تأكد من الاتصال بالإنترنت ثم أعد تحميل الصفحة.');
+        $('loginBtn').disabled = true;
+        return;
+      }
+      sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+        auth: { persistSession: true, autoRefreshToken: true }
+      });
+      $('loginBtn').addEventListener('click', login);
+      $('password').addEventListener('keydown', function (e) { if (e.key === 'Enter') login(); });
+      $('logoutBtn').addEventListener('click', logout);
+      $('refreshBtn').addEventListener('click', function () { loadBlocks().then(function () { toast('تم التحديث.'); }); });
+      $('exportBtn').addEventListener('click', exportBackup);
+      $('districtName').addEventListener('change', function () { this.value = cleanName(this.value); });
+
+      sb.auth.getSession().then(function (res) {
+        var session = res && res.data && res.data.session;
+        if (session && session.user) return verifyAdmin(session.user);
+        showLogin('');
+        return null;
+      }).catch(function () { showLogin('تعذر التحقق من الجلسة. سجّل الدخول.'); });
+    }
+
+    window.__admin = { cleanGeometry: cleanGeometry };
+    init();
+  })();
+  </script>
+</body>
+</html>
